@@ -9,7 +9,9 @@ import {
   AskResult,
   deleteDocument,
   DocumentInfo,
+  checkScan,
   ingestUpload,
+  isProcessing,
   listDocuments,
   postToS3,
   presignPdf,
@@ -25,6 +27,7 @@ export default function HomeScreen() {
   const [result, setResult] = useState<AskResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [progress, setProgress] = useState<string | null>(null);
 
   const refreshDocs = useCallback(async () => {
     try {
@@ -48,6 +51,7 @@ export default function HomeScreen() {
       setError(messageOf(e));
     } finally {
       setBusy(false);
+      setProgress(null);
     }
   }
 
@@ -83,7 +87,16 @@ export default function HomeScreen() {
         }
         const presign = await presignPdf(asset.name);
         await postToS3(presign, part);
-        await ingestUpload(presign.upload_id, asset.name);
+        let result = await ingestUpload(presign.upload_id, asset.name);
+        // A scan takes a while to read. Check the job every few seconds, up to about 10 minutes.
+        for (let tries = 0; isProcessing(result) && tries < 200; tries++) {
+          setProgress(`Reading the scanned pages in ${asset.name}...`);
+          await sleep(3000);
+          result = await checkScan(result);
+        }
+        if (isProcessing(result)) {
+          throw new Error("Reading the scan is taking too long. Check the document list later.");
+        }
       } else {
         if (size > MAX_BYTES) {
           throw new Error(`${asset.name} is larger than 5 MB. Upload a PDF (up to 50 MB) or a smaller file.`);
@@ -96,6 +109,7 @@ export default function HomeScreen() {
         }
         await uploadFile(form);
       }
+      setProgress(null);
       await refreshDocs();
     });
 
@@ -153,6 +167,7 @@ export default function HomeScreen() {
       </Pressable>
 
       {busy ? <ActivityIndicator style={styles.spacer} /> : null}
+      {progress ? <Text style={styles.muted}>{progress}</Text> : null}
       {error ? <Text style={styles.error}>{error}</Text> : null}
 
       {result ? (
@@ -178,6 +193,10 @@ const MAX_PDF_BYTES = 50 * 1024 * 1024;
 
 function byteLength(text: string): number {
   return new TextEncoder().encode(text).length;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function messageOf(e: unknown): string {

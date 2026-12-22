@@ -91,11 +91,25 @@ export async function postToS3(presign: PresignResult, file: Blob | { uri: strin
   }
 }
 
-// Ask the API to read the uploaded PDF from S3 and ingest it.
-export function ingestUpload(uploadId: string, name: string): Promise<DocumentInfo> {
-  return request<DocumentInfo>("/documents/from-upload", {
+// A scanned PDF is read in the background. The API then answers "processing" with a job to check.
+export type Processing = { status: "processing"; job_id: string; upload_id: string; name: string };
+export type IngestResult = DocumentInfo | Processing;
+
+export function isProcessing(result: IngestResult): result is Processing {
+  return "status" in result;
+}
+
+// Ask the API to read the uploaded PDF from S3 and ingest it (or start reading it, for a scan).
+export function ingestUpload(uploadId: string, name: string): Promise<IngestResult> {
+  return request<IngestResult>("/documents/from-upload", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ upload_id: uploadId, name }),
   });
+}
+
+// Check a scan's job. Returns the new document when the text is ready, or "processing" again.
+export function checkScan(job: Processing): Promise<IngestResult> {
+  const query = `upload_id=${encodeURIComponent(job.upload_id)}&name=${encodeURIComponent(job.name)}`;
+  return request<IngestResult>(`/documents/ocr/${job.job_id}?${query}`);
 }
