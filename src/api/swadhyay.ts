@@ -10,6 +10,7 @@ export type Source = {
   text: string;
   score: number;
   page: number | null; // PDF page, null for plain text
+  printed_pages: number[] | null; // printed book pages on that PDF page, when the book is marked as two-page spreads
   pdf_url: string | null; // temporary link that opens the PDF at that page
 };
 
@@ -108,16 +109,16 @@ export function isProcessing(result: IngestResult): result is Processing {
 }
 
 // Ask the API to read the uploaded PDF from S3 and ingest it (or start reading it, for a scan).
-export function ingestUpload(uploadId: string, name: string): Promise<IngestResult> {
+export function ingestUpload(uploadId: string, name: string, pagesPerSheet: 1 | 2): Promise<IngestResult> {
   return request<IngestResult>("/documents/from-upload", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ upload_id: uploadId, name }),
+    body: JSON.stringify({ upload_id: uploadId, name, pages_per_sheet: pagesPerSheet }),
   });
 }
 
 // Check a scan's job. Returns the new document when the text is ready, or "processing" again.
-export function checkScan(job: Processing): Promise<IngestResult> {
-  const query = `upload_id=${encodeURIComponent(job.upload_id)}&name=${encodeURIComponent(job.name)}`;
+export function checkScan(job: Processing, pagesPerSheet: 1 | 2): Promise<IngestResult> {
+  const query = `upload_id=${encodeURIComponent(job.upload_id)}&name=${encodeURIComponent(job.name)}&pages_per_sheet=${pagesPerSheet}`;
   return request<IngestResult>(`/documents/ocr/${job.job_id}?${query}`);
 }

@@ -30,6 +30,8 @@ export default function HomeScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState<string | null>(null);
+  // Some books print two book pages on each PDF page. Turn this on for those, so citations show book pages.
+  const [twoPagesPerSheet, setTwoPagesPerSheet] = useState(false);
 
   const refreshDocs = useCallback(async () => {
     try {
@@ -82,14 +84,15 @@ export default function HomeScreen() {
       // On web the picker gives a File object; on native it gives a file URI.
       const part = (asset.file ?? { uri: asset.uri, name: asset.name, type: asset.mimeType ?? "application/octet-stream" }) as Blob;
 
-      if (asset.name.toLowerCase().endsWith(".pdf") && size > MAX_BYTES) {
-        // Large PDF (over 5 MB, up to 50 MB): the file goes straight to S3, then the API ingests it.
+      if (asset.name.toLowerCase().endsWith(".pdf")) {
+        // Every PDF goes to S3, then the API ingests it page by page and keeps a copy for page links.
         if (size > MAX_PDF_BYTES) {
           throw new Error(`${asset.name} is larger than 50 MB. Choose a smaller file.`);
         }
+        const pagesPerSheet = twoPagesPerSheet ? 2 : 1;
         const presign = await presignPdf(asset.name);
         await postToS3(presign, part);
-        const started = await ingestUpload(presign.upload_id, asset.name);
+        const started = await ingestUpload(presign.upload_id, asset.name, pagesPerSheet);
         if (isProcessing(started)) {
           // A scan takes a while to read. Keep checking the same job, every few seconds, up to about 10 minutes.
           // The "still processing" reply has no job fields, so always check with `started`.
@@ -97,7 +100,7 @@ export default function HomeScreen() {
           for (let tries = 0; tries < 200; tries++) {
             setProgress(`Reading the scanned pages in ${asset.name}...`);
             await sleep(3000);
-            finished = await checkScan(started);
+            finished = await checkScan(started, pagesPerSheet);
             if (!isProcessing(finished)) break;
           }
           if (isProcessing(finished)) {
@@ -150,6 +153,12 @@ export default function HomeScreen() {
         ))
       )}
 
+      <Pressable style={styles.sheetToggle} onPress={() => setTwoPagesPerSheet(!twoPagesPerSheet)} disabled={busy}>
+        <Text style={styles.sheetToggleText}>
+          {twoPagesPerSheet ? "☑" : "☐"} Each PDF page has two book pages (for PDFs)
+        </Text>
+      </Pressable>
+
       <Pressable style={styles.button} onPress={pickFile} disabled={busy}>
         <Text style={styles.buttonText}>Upload .txt, .md or .pdf</Text>
       </Pressable>
@@ -196,11 +205,11 @@ function SourceCard({ source: s, number }: { source: Source; number: number }) {
     <View style={styles.sourceBox}>
       <Text style={styles.sourceTitle}>
         [{number}] {s.doc_name}
-        {s.page ? `, page ${s.page}` : ""}
+        {s.printed_pages ? `, book page ${s.printed_pages.join("–")}` : s.page ? `, page ${s.page}` : ""}
       </Text>
       {s.pdf_url ? (
         <Pressable onPress={() => Linking.openURL(s.pdf_url as string)}>
-          <Text style={styles.link}>Open page {s.page} of the PDF</Text>
+          <Text style={styles.link}>Open PDF page {s.page}</Text>
         </Pressable>
       ) : null}
       <Pressable onPress={() => setOpen(!open)}>
@@ -254,4 +263,6 @@ const styles = StyleSheet.create({
   sourceTitle: { fontWeight: "600", fontSize: 13 },
   link: { color: "#1a56db", fontSize: 13, textDecorationLine: "underline", marginVertical: 2 },
   toggle: { color: "#666", fontSize: 12, marginVertical: 2 },
+  sheetToggle: { marginVertical: 6 },
+  sheetToggleText: { color: "#333", fontSize: 13 },
 });
