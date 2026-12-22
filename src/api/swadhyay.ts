@@ -3,7 +3,15 @@
 
 export type DocumentInfo = { doc_id: string; name: string; chunk_count: number };
 
-export type Source = { doc_id: string; doc_name: string; chunk_id: string; text: string; score: number };
+export type Source = {
+  doc_id: string;
+  doc_name: string;
+  chunk_id: string;
+  text: string;
+  score: number;
+  page: number | null; // PDF page, null for plain text
+  pdf_url: string | null; // temporary link that opens the PDF at that page
+};
 
 export type AskResult = { answer: string; grounded: boolean; sources: Source[] };
 

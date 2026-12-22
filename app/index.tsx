@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import * as DocumentPicker from "expo-document-picker";
 
 import {
@@ -180,10 +180,19 @@ export default function HomeScreen() {
         <View style={styles.answer}>
           <Text style={styles.answerText}>{result.answer}</Text>
           {result.grounded
-            ? result.sources.map((s) => (
-                <Text key={s.chunk_id} style={styles.source}>
-                  {s.doc_name}: {s.text}
-                </Text>
+            ? result.sources.map((s, i) => (
+                <View key={s.chunk_id} style={styles.sourceBox}>
+                  <Text style={styles.sourceTitle}>
+                    [{i + 1}] {s.doc_name}
+                    {s.page ? `, page ${s.page}` : ""}
+                  </Text>
+                  {s.pdf_url ? (
+                    <Pressable onPress={() => Linking.openURL(s.pdf_url as string)}>
+                      <Text style={styles.link}>Open page {s.page} of the PDF</Text>
+                    </Pressable>
+                  ) : null}
+                  <Text style={styles.source}>{s.text}</Text>
+                </View>
               ))
             : null}
         </View>
@@ -231,4 +240,7 @@ const styles = StyleSheet.create({
   answer: { borderWidth: 1, borderColor: "#ddd", borderRadius: 8, padding: 12, gap: 8, backgroundColor: "#fafafa" },
   answerText: { fontSize: 16 },
   source: { color: "#444", fontSize: 13 },
+  sourceBox: { marginTop: 8 },
+  sourceTitle: { fontWeight: "600", fontSize: 13 },
+  link: { color: "#1a56db", fontSize: 13, textDecorationLine: "underline", marginVertical: 2 },
 });
