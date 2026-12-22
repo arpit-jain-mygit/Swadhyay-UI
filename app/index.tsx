@@ -9,7 +9,10 @@ import {
   AskResult,
   deleteDocument,
   DocumentInfo,
+  ingestUpload,
   listDocuments,
+  postToS3,
+  presignPdf,
   uploadFile,
 } from "@/src/api/swadhyay";
 
@@ -50,6 +53,11 @@ export default function HomeScreen() {
 
   const addText = () =>
     run(async () => {
+      // The API accepts at most 5 MB of text. Check the bytes, not the characters:
+      // Hindi and Gujarati use 3 bytes per character in UTF-8.
+      if (byteLength(docText) > MAX_BYTES) {
+        throw new Error("This text is larger than 5 MB. Upload it as a .txt, .md or .pdf file instead.");
+      }
       await addTextDocument(docName.trim() || "untitled", docText);
       setDocName("");
       setDocText("");
@@ -64,14 +72,30 @@ export default function HomeScreen() {
       });
       if (picked.canceled) return;
       const asset = picked.assets[0];
-      const form = new FormData();
+      const size = asset.size ?? 0;
       // On web the picker gives a File object; on native it gives a file URI.
-      if (asset.file) {
-        form.append("file", asset.file, asset.name);
+      const part = (asset.file ?? { uri: asset.uri, name: asset.name, type: asset.mimeType ?? "application/octet-stream" }) as Blob;
+
+      if (asset.name.toLowerCase().endsWith(".pdf") && size > MAX_BYTES) {
+        // Large PDF (over 5 MB, up to 50 MB): the file goes straight to S3, then the API ingests it.
+        if (size > MAX_PDF_BYTES) {
+          throw new Error(`${asset.name} is larger than 50 MB. Choose a smaller file.`);
+        }
+        const presign = await presignPdf(asset.name);
+        await postToS3(presign, part);
+        await ingestUpload(presign.upload_id, asset.name);
       } else {
-        form.append("file", { uri: asset.uri, name: asset.name, type: asset.mimeType ?? "application/octet-stream" } as unknown as Blob);
+        if (size > MAX_BYTES) {
+          throw new Error(`${asset.name} is larger than 5 MB. Upload a PDF (up to 50 MB) or a smaller file.`);
+        }
+        const form = new FormData();
+        if (asset.file) {
+          form.append("file", asset.file, asset.name);
+        } else {
+          form.append("file", part);
+        }
+        await uploadFile(form);
       }
-      await uploadFile(form);
       await refreshDocs();
     });
 
@@ -147,7 +171,19 @@ export default function HomeScreen() {
   );
 }
 
+// Largest document the API accepts (5 MB). Lambda also rejects any request body over 6 MB.
+const MAX_BYTES = 5 * 1024 * 1024;
+// PDFs can be larger: they go to S3 directly (see presignPdf / postToS3)
+const MAX_PDF_BYTES = 50 * 1024 * 1024;
+
+function byteLength(text: string): number {
+  return new TextEncoder().encode(text).length;
+}
+
 function messageOf(e: unknown): string {
+  if (e instanceof ApiError && e.status === 413) {
+    return "This document is too large. The limit is 5 MB.";
+  }
   if (e instanceof ApiError) return e.message;
   if (e instanceof Error) return e.message;
   return "Something went wrong";

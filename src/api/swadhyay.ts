@@ -61,3 +61,41 @@ export function ask(question: string, topK = 4): Promise<AskResult> {
     body: JSON.stringify({ question, top_k: topK }),
   });
 }
+
+// ---- Large PDFs (up to 50 MB): the browser posts the file straight to S3 ----
+
+export type PresignResult = {
+  upload_id: string;
+  url: string;
+  fields: Record<string, string>;
+  max_bytes: number;
+};
+
+export function presignPdf(name: string): Promise<PresignResult> {
+  return request<PresignResult>("/uploads/presign", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+}
+
+// Post the file to the S3 URL the API gave us. S3 checks the fields and the size limit.
+export async function postToS3(presign: PresignResult, file: Blob | { uri: string; name: string; type: string }) {
+  const form = new FormData();
+  // S3 requires the policy fields before the file
+  for (const [k, v] of Object.entries(presign.fields)) form.append(k, v);
+  form.append("file", file as Blob);
+  const response = await fetch(presign.url, { method: "POST", body: form });
+  if (!response.ok) {
+    throw new ApiError("The PDF could not be uploaded. Check that it is under 50 MB.", response.status);
+  }
+}
+
+// Ask the API to read the uploaded PDF from S3 and ingest it.
+export function ingestUpload(uploadId: string, name: string): Promise<DocumentInfo> {
+  return request<DocumentInfo>("/documents/from-upload", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ upload_id: uploadId, name }),
+  });
+}
