@@ -1,0 +1,14 @@
+{
+  "expo": {
+    "name": "Swadhyay",
+    "slug": "swadhyay-ui",
+    "scheme": "swadhyay",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    },
+    "plugins": ["expo-router", "expo-document-picker"]
+  }
+}
