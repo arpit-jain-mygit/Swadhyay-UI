@@ -11,6 +11,7 @@ import {
   DocumentInfo,
   checkScan,
   ingestUpload,
+  IngestResult,
   isProcessing,
   listDocuments,
   postToS3,
@@ -87,15 +88,20 @@ export default function HomeScreen() {
         }
         const presign = await presignPdf(asset.name);
         await postToS3(presign, part);
-        let result = await ingestUpload(presign.upload_id, asset.name);
-        // A scan takes a while to read. Check the job every few seconds, up to about 10 minutes.
-        for (let tries = 0; isProcessing(result) && tries < 200; tries++) {
-          setProgress(`Reading the scanned pages in ${asset.name}...`);
-          await sleep(3000);
-          result = await checkScan(result);
-        }
-        if (isProcessing(result)) {
-          throw new Error("Reading the scan is taking too long. Check the document list later.");
+        const started = await ingestUpload(presign.upload_id, asset.name);
+        if (isProcessing(started)) {
+          // A scan takes a while to read. Keep checking the same job, every few seconds, up to about 10 minutes.
+          // The "still processing" reply has no job fields, so always check with `started`.
+          let finished: IngestResult = started;
+          for (let tries = 0; tries < 200; tries++) {
+            setProgress(`Reading the scanned pages in ${asset.name}...`);
+            await sleep(3000);
+            finished = await checkScan(started);
+            if (!isProcessing(finished)) break;
+          }
+          if (isProcessing(finished)) {
+            throw new Error("Reading the scan is taking too long. Check the document list later.");
+          }
         }
       } else {
         if (size > MAX_BYTES) {
