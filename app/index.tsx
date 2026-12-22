@@ -10,6 +10,7 @@ import {
   deleteDocument,
   DocumentInfo,
   checkScan,
+  Source,
   ingestUpload,
   IngestResult,
   isProcessing,
@@ -180,24 +181,33 @@ export default function HomeScreen() {
         <View style={styles.answer}>
           <Text style={styles.answerText}>{result.answer}</Text>
           {result.grounded
-            ? result.sources.map((s, i) => (
-                <View key={s.chunk_id} style={styles.sourceBox}>
-                  <Text style={styles.sourceTitle}>
-                    [{i + 1}] {s.doc_name}
-                    {s.page ? `, page ${s.page}` : ""}
-                  </Text>
-                  {s.pdf_url ? (
-                    <Pressable onPress={() => Linking.openURL(s.pdf_url as string)}>
-                      <Text style={styles.link}>Open page {s.page} of the PDF</Text>
-                    </Pressable>
-                  ) : null}
-                  <Text style={styles.source}>{s.text}</Text>
-                </View>
-              ))
+            ? result.sources.map((s, i) => <SourceCard key={s.chunk_id} source={s} number={i + 1} />)
             : null}
         </View>
       ) : null}
     </ScrollView>
+  );
+}
+
+// One source: its document and page, a link to that page, and the passage behind a toggle.
+function SourceCard({ source: s, number }: { source: Source; number: number }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <View style={styles.sourceBox}>
+      <Text style={styles.sourceTitle}>
+        [{number}] {s.doc_name}
+        {s.page ? `, page ${s.page}` : ""}
+      </Text>
+      {s.pdf_url ? (
+        <Pressable onPress={() => Linking.openURL(s.pdf_url as string)}>
+          <Text style={styles.link}>Open page {s.page} of the PDF</Text>
+        </Pressable>
+      ) : null}
+      <Pressable onPress={() => setOpen(!open)}>
+        <Text style={styles.toggle}>{open ? "Hide passage" : "Show passage"}</Text>
+      </Pressable>
+      {open ? <Text style={styles.source}>{s.text}</Text> : null}
+    </View>
   );
 }
 
@@ -243,4 +253,5 @@ const styles = StyleSheet.create({
   sourceBox: { marginTop: 8 },
   sourceTitle: { fontWeight: "600", fontSize: 13 },
   link: { color: "#1a56db", fontSize: 13, textDecorationLine: "underline", marginVertical: 2 },
+  toggle: { color: "#666", fontSize: 12, marginVertical: 2 },
 });
