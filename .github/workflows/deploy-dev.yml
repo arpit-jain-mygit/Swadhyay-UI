@@ -1,0 +1,70 @@
+name: Deploy UI to dev
+
+# Every merge to main builds the Expo web app against the dev API and uploads it to the dev site.
+# The bucket and CloudFront distribution are made once by infra/web in the Swadhyay repo.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  id-token: write   # lets this job ask AWS for a short-lived role (no keys)
+
+concurrency:
+  group: deploy-dev-ui
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-south-1
+
+jobs:
+  app:
+    name: Deploy the UI to dev
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Build the web app against the dev API
+        env:
+          EXPO_PUBLIC_API_URL: ${{ vars.DEV_API_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "$EXPO_PUBLIC_API_URL" ]; then
+            echo "DEV_API_URL (repository variable) is not set." >&2
+            exit 1
+          fi
+          npm ci
+          npx expo export --platform web --output-dir dist
+
+      - name: Get AWS credentials from GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-session-name: deploy-dev-ui-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Upload the site
+        env:
+          DEV_BUCKET: ${{ vars.DEV_BUCKET }}
+        run: |
+          set -euo pipefail
+          # Hashed files never change, so cache them for a year; index.html must not be cached.
+          aws s3 sync dist "s3://$DEV_BUCKET/" --delete --exclude index.html \
+            --cache-control "public, max-age=31536000, immutable" --only-show-errors
+          aws s3 cp dist/index.html "s3://$DEV_BUCKET/index.html" \
+            --content-type "text/html; charset=utf-8" --cache-control "no-cache" --only-show-errors
+
+      - name: Clear CloudFront cache
+        env:
+          DEV_DISTRIBUTION_ID: ${{ vars.DEV_DISTRIBUTION_ID }}
+        run: |
+          set -euo pipefail
+          aws cloudfront create-invalidation --distribution-id "$DEV_DISTRIBUTION_ID" --paths "/*" >/dev/null
